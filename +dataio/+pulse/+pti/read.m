@@ -116,7 +116,7 @@ fclose(fid_temp);
 F_XML = parfeval(backgroundPool, @readstruct, 1, temp_filepath, 'FileType', 'xml');
 
 
-INDEX_DATA_START = y.RECInfoSectionSize + y.RECInfoSectionPos + y.OffsetStartSample + 20;
+INDEX_DATA_START = double(y.RECInfoSectionSize + y.RECInfoSectionPos + y.OffsetStartSample) + 20;
 status = fseek(fid, INDEX_DATA_START, -1);
 if status ~= 0
     fclose(fid);
@@ -124,27 +124,24 @@ if status ~= 0
     return
 end
 
+num_ch = double(y.NoChannels);
+num_val = double(y.OffsetStopSample - y.OffsetStartSample);
+data = zeros(num_val, num_ch, 'single');
+filesize = double(machine.getSize(filepath));
 
-num_val = y.OffsetStopSample - y.OffsetStartSample;
-data = zeros(num_val, y.NoChannels, 'single');
-filesize = machine.getSize(filepath);
 
-
-if filesize < INDEX_DATA_START + num_val*y.NoChannels*4 && filesize > INDEX_DATA_START + num_val*y.NoChannels*2 % 16-bit pti-file | not any known metadata indicate bitdepth correctly :(
+if filesize < INDEX_DATA_START + num_val*num_ch*4 && filesize > INDEX_DATA_START + num_val*num_ch*2 % 16-bit pti-file | not any known metadata indicate bitdepth correctly :(
     bytes_per_sample = 2; % 16-bit
 else
     bytes_per_sample = 4; % 24-bit as 32-bit values
 end
 
 
-val_per_block = 2048;
+skip_bytes = 16; % skip first 16 bytes of each block
+vals_per_block = [4096, 2048, 1024, 512, 256];
+res = filesize-INDEX_DATA_START - (num_val./vals_per_block) .* (num_ch*(skip_bytes+vals_per_block*bytes_per_sample));
+val_per_block = vals_per_block(find(res <= 0, 1, 'first'));
 num_blocks = num_val/val_per_block;
-if filesize-INDEX_DATA_START-num_blocks*(y.NoChannels*(16+val_per_block*bytes_per_sample)) ~= 0 && ...
-        filesize-INDEX_DATA_START-2*num_blocks*(y.NoChannels*(16+val_per_block/2*bytes_per_sample)) >= 0
-
-    val_per_block = 1024;
-    num_blocks = num_val/val_per_block;
-end
 
 
 try
@@ -158,7 +155,7 @@ try
 
     end
 
-    block_offset = 16/bytes_per_sample; % skip first 16 bytes
+    block_offset = skip_bytes/bytes_per_sample;
 
     for count = 1:num_blocks
         if count < num_blocks
@@ -169,8 +166,8 @@ try
                 vals_to_read = val_per_block;
             end
         end
-        tmp = fread(fid, [vals_to_read + block_offset, y.NoChannels], precision);
-        data(val_per_block*(count-1)+1:val_per_block*(count-1)+vals_to_read, :) = tmp((block_offset+1):end, :) .* K; % skip first 16 bytes
+        tmp = fread(fid, [vals_to_read + block_offset, num_ch], precision);
+        data(val_per_block*(count-1)+1:val_per_block*(count-1)+vals_to_read, :) = tmp((block_offset+1):end, :) .* K; % skip first <skip_bytes> bytes
     end
     y.TimeSignal = data;
 
@@ -181,6 +178,7 @@ catch
 
 end
 
+
 fclose(fid);
 
 
@@ -190,7 +188,7 @@ try
         pause(0.05)
     end
     y.XML = F_XML.fetchOutputs;
-    success = true;
+    success = true;    
 catch
     if ~options.IgnoreXMLError
         success = false;
@@ -198,7 +196,6 @@ catch
         success = true;
     end
 end
-
 delete(F_XML);
 delete(temp_filepath);
 
@@ -226,8 +223,8 @@ end
 function y = startsWith(str, pat, options)
 
 arguments (Input)
-    str                char
-    pat                char
+    str char
+    pat char
     options.IgnoreCase logical = true
 end
 

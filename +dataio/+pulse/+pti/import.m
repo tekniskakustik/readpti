@@ -71,7 +71,7 @@ for count = 1:numel(S.XML.Signals.Signal)
         elseif strcmpi(unitstr, 'V/N')
             Info.chSensitivityString{ch_idx} = sprintf('%.2f mV/N', K * 1e3);
         elseif any(strcmpi(unitstr, {'V/m s^-2', 'V/ms^-2'}))
-            Info.chSensitivityString{ch_idx} = sprintf(['%.2f mV/(m/s', char(178), ')'], K * 1e3);
+            Info.chSensitivityString{ch_idx} = sprintf('%.2f mV/(m/s^2)', K * 1e3);
         else
             Info.chSensitivityString{ch_idx} = sprintf(['%.4g ', unitstr], K);
         end

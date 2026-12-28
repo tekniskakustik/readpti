@@ -67,9 +67,13 @@ for count = 1:numel(S.XML.Signals.Signal)
             K = K + offset;
         end
         if strcmpi(unitstr, 'V/Pa')
-            Info.chSensitivityString{ch_idx} = sprintf('%.8g mV/Pa', K * 1e3);
+            Info.chSensitivityString{ch_idx} = sprintf('%.2f mV/Pa', K * 1e3);
+        elseif strcmpi(unitstr, 'V/N')
+            Info.chSensitivityString{ch_idx} = sprintf('%.2f mV/N', K * 1e3);
+        elseif any(strcmpi(unitstr, {'V/m s^-2', 'V/ms^-2'}))
+            Info.chSensitivityString{ch_idx} = sprintf(['%.2f mV/(m/s', char(178), ')'], K * 1e3);
         else
-            Info.chSensitivityString{ch_idx} = sprintf(['%.8g ', unitstr], K);
+            Info.chSensitivityString{ch_idx} = sprintf(['%.4g ', unitstr], K);
         end
     end
     if ch_idx == S.NoChannels

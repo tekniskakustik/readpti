@@ -25,12 +25,19 @@ classdef channel < matlab.mixin.SetGet & matlab.mixin.Copyable
     methods
         function val = get.Name(obj)
             strC = cell.empty();
+
+            if ~isempty(obj.SignalName) && ~any(tamara.char.match_start(obj.SignalName, {'Signal', 'Channel'}, IgnoreCase = true))
+                strC = {obj.SignalName};
+            end
+
             if ~isempty(obj.Component)
                 strC(end+1) = {obj.Component};
             end
+
             if ~isempty(obj.Point) && obj.Point ~= 0
                 strC(end+1) = {sprintf('%.0f', obj.Point)};
             end
+            
             if ~isempty(obj.Direction)
                 switch lower(obj.Direction)
                     case 's'
@@ -58,16 +65,16 @@ classdef channel < matlab.mixin.SetGet & matlab.mixin.Copyable
             end
             if isempty(strC)
                 if ~isempty(obj.SignalName)
-                    strC = {obj.SignalName}
+                    strC = {obj.SignalName};
                 else
-                    strC = {obj.OrgSignalName}
+                    strC = {obj.OrgSignalName};
                 end
             end
 
-            str = strtrim(tamara.char.join(strC, ':'));
+            val = strtrim(tamara.char.join(strC, ':'));
 
-            if isempty(str)
-                str = 'NONE';
+            if isempty(val)
+                val = 'NONE';
             end
         end
 

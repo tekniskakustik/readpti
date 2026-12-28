@@ -24,7 +24,13 @@ end
 
 if ~success
     l = struct();
-    errorMsg = ['Failed to import "', filepath, '"'];
+    filestate = tamara.file.isAccessible(filepath);
+    if filestate == -1
+        errorMsg = 'The cloud file provider is not running.';
+    else
+        [~, filename, ~] = fileparts(filepath);
+        errorMsg = ['Failed to import "', filename, '"'];
+    end
     return
 end
 
@@ -39,8 +45,8 @@ Info = struct( ...
     'samples',             size(S.TimeSignal, 1), ...
     'timeFormat',          'yyyy-mm-dd - HH:MM:SS');
 
-Info.time = datestr(datevec([S.Date, S.Time], [S.DateFormat, S.TimeFormat]), Info.timeFormat); %#ok<DATST>
-Info.chNames = {S.ChannelInfo.SignalName};
+Info.time = datestr(datevec2([S.Date, S.Time], [S.DateFormat, S.TimeFormat]), Info.timeFormat); %#ok<DATST>
+Info.chNames = {S.ChannelInfo.Name};
 Info.chUnits = {S.ChannelInfo.Unit};
 Info.chSensitivityString = repmat({char.empty()}, 1, S.NoChannels);
 

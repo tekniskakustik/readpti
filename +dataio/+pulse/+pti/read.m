@@ -49,9 +49,9 @@ while ~HEADER_DONE
         HEADER_DONE = true;
         continue
 
-    elseif startsWith(str, '[Channel')
+    elseif tamara.char.match_start(str, '[Channel', IgnoreCase = true)
         CURRENT_SECTION = int8(2);
-        CURRENT_CHANNEL = int16(sscanf(str, '[Channel%u]', 1));
+        CURRENT_CHANNEL = int32(sscanf(str, '[Channel%u]', 1));
         y.ChannelInfo(CURRENT_CHANNEL) = dataio.pulse.pti.channel();
         y.ChannelInfo(CURRENT_CHANNEL).Index = CURRENT_CHANNEL;
         continue
@@ -113,7 +113,7 @@ if numel(str) > 6 && isequal(str(1:6), [239; 187; 191; 60; 63; 120])
 end
 fwrite(fid_temp, str, 'uint8');
 fclose(fid_temp);
-F_XML = parfeval(backgroundPool, @readstruct, 1, temp_filepath, 'FileType', 'xml');
+F = parfeval(backgroundPool, @readstruct, 1, temp_filepath, 'FileType', 'xml');
 
 
 INDEX_DATA_START = double(y.RECInfoSectionSize + y.RECInfoSectionPos + y.OffsetStartSample) + 20;
@@ -183,12 +183,9 @@ fclose(fid);
 
 
 try
-    t = tic();
-    while any(strcmpi(F_XML.State, {'running', 'queued'})) && toc(t) < 2
-        pause(0.05)
-    end
-    y.XML = F_XML.fetchOutputs;
-    success = true;    
+    tamara.future.waitfor(F, 2)
+    y.XML = F.fetchOutputs;
+    success = true;
 catch
     if ~options.IgnoreXMLError
         success = false;
@@ -196,7 +193,7 @@ catch
         success = true;
     end
 end
-delete(F_XML);
+delete(F);
 delete(temp_filepath);
 
 
@@ -216,31 +213,6 @@ end
 
 end
 
-
 % -------------------------------------------------------------------------
-
-
-function y = startsWith(str, pat, options)
-
-arguments (Input)
-    str char
-    pat char
-    options.IgnoreCase logical = true
-end
-
-arguments (Output)
-    y logical
-end
-
-
-n = numel(pat);
-
-if options.IgnoreCase
-    y = strncmpi(str, pat, n);
-else
-    y = strncmp(str, pat, n);
-end
-
-end
 
 

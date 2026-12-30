@@ -15,18 +15,13 @@ arguments (Output)
 end
 
 
-fid = fopen(filepath, 'r', 'l');
-if fid < 0 % failed to open file
-    success = false;
-    y = 'Failed to open file.';
-    return
-end
+% create file buffer object for <filepath>, assume little-endian
+FILE = tamara.file.buffer(filepath, 'l');
 
 
 % read first four characters
-str = fread(fid, 4, 'uint8=>uint8');
-if ~isequal(str, uint8([66; 75; 83; 85]))
-    fclose(fid);
+str = FILE.read(4, 'int8=>int8');
+if ~isequal(str, int8([66; 75; 83; 85]))
     success = false;
     y = 'Failed to read pre-header, file is not a B&K Pulse PTI file?';
     return
@@ -35,11 +30,12 @@ end
 
 HEADER_DONE = false;
 CURRENT_SECTION = int8(0); % 0 = init, 1 = general section, 2 = channel information
+PREVIOUS_SECTION = int8(-1);
 y = dataio.pulse.pti.data(); % get empty data object
 
 
 while ~HEADER_DONE
-    str = fgetl(fid);
+    str = strtrim(FILE.getl);
 
     if strcmpi(str, '[SETUP START]')
         CURRENT_SECTION = int8(1);
@@ -61,9 +57,17 @@ while ~HEADER_DONE
     switch CURRENT_SECTION
         case 1 % general info
             S = y;
+            if PREVIOUS_SECTION ~= CURRENT_SECTION
+                P = fieldnames(struct(S));
+                PREVIOUS_SECTION = CURRENT_SECTION;
+            end
 
         case 2 % channel info
             S = y.ChannelInfo(CURRENT_CHANNEL);
+            if PREVIOUS_SECTION ~= CURRENT_SECTION
+                P = properties(S);
+                PREVIOUS_SECTION = CURRENT_SECTION;
+            end
 
         otherwise
             continue
@@ -75,12 +79,12 @@ while ~HEADER_DONE
         continue
     end
 
-    if isprop(S, C{1})
+    if any(strcmpi(P, C{1}))
         if isinteger(S.(C{1}))
             S.(C{1}) = sscanf(C{2}, '%d', 1);
 
         elseif isnumeric(S.(C{1}))
-            S.(C{1}) = str2double(strrep(C{2}, ',', '.'));
+            S.(C{1}) = sscanf(strrep(C{2}, ',', '.'), '%f', 1);
 
         elseif ischar(S.(C{1}))
             S.(C{1}) = C{2};
@@ -91,7 +95,6 @@ end
 
 
 if options.HeaderOnly
-    fclose(fid);
     success = true;
     return
 end
@@ -100,29 +103,24 @@ end
 temp_filepath = tempname();
 fid_temp = fopen(temp_filepath, 'W');
 if fid_temp < 0
-    fclose(fid);
     success = false;
     return
 end
 
 
-fseek(fid, y.RECInfoSectionPos, -1);
-str = fread(fid, y.RECInfoSectionSize, 'uint8=>uint8');
+FILE.seek(y.RECInfoSectionPos, -1);
+str = FILE.read(y.RECInfoSectionSize, 'int8=>int8');
 if numel(str) > 6 && isequal(str(1:6), [239; 187; 191; 60; 63; 120])
     str(1:3) = [];
 end
-fwrite(fid_temp, str, 'uint8');
+fwrite(fid_temp, str, 'int8');
 fclose(fid_temp);
 F = parfeval(backgroundPool, @readstruct, 1, temp_filepath, 'FileType', 'xml');
 
 
 INDEX_DATA_START = double(y.RECInfoSectionSize + y.RECInfoSectionPos + y.OffsetStartSample) + 20;
-status = fseek(fid, INDEX_DATA_START, -1);
-if status ~= 0
-    fclose(fid);
-    success = false;
-    return
-end
+FILE.seek(INDEX_DATA_START, -1);
+
 
 num_ch = double(y.NoChannels);
 num_val = double(y.OffsetStopSample - y.OffsetStartSample);
@@ -130,20 +128,20 @@ data = zeros(num_val, num_ch, 'single');
 filesize = double(machine.getSize(filepath));
 
 
-if filesize < INDEX_DATA_START + num_val*num_ch*4 && filesize > INDEX_DATA_START + num_val*num_ch*2 % 16-bit pti-file | not any known metadata indicate bitdepth correctly :(
+if y.DataBitSize == 16 && ...
+        filesize < INDEX_DATA_START + num_val*num_ch*4 && filesize > INDEX_DATA_START + num_val*num_ch*2 % 16-bit pti-file | not any known metadata indicate bitdepth correctly :(
+
     bytes_per_sample = 2; % 16-bit
+    y.DataBitSize = 16;
+
 else
     bytes_per_sample = 4; % 24-bit as 32-bit values
+    y.DataBitSize = 24;
+
 end
 
 
-skip_bytes = 16; % skip first 16 bytes of each block
-vals_per_block = [4096, 2048, 1024, 512, 256];
-res = filesize-INDEX_DATA_START - (num_val./vals_per_block) .* (num_ch*(skip_bytes+vals_per_block*bytes_per_sample));
-val_per_block = vals_per_block(find(res <= 0, 1, 'first'));
-num_blocks = num_val/val_per_block;
-
-
+idx_counter = ones(1, num_ch, 'double');
 try
     if bytes_per_sample == 2
         K = [y.ChannelInfo.CorrectionFactor];
@@ -155,31 +153,34 @@ try
 
     end
 
-    block_offset = skip_bytes/bytes_per_sample;
+    while all(idx_counter(1) < num_val)
+        header = FILE.read([8, 1], 'int16=>double');
+        offset = header(2);
+        blocksize = header(1) - offset;
 
-    for count = 1:num_blocks
-        if count < num_blocks
-            vals_to_read = val_per_block;
-        else
-            vals_to_read = mod(num_val, val_per_block);
-            if vals_to_read == 0
-                vals_to_read = val_per_block;
-            end
-        end
-        tmp = fread(fid, [vals_to_read + block_offset, num_ch], precision);
-        data(val_per_block*(count-1)+1:val_per_block*(count-1)+vals_to_read, :) = tmp((block_offset+1):end, :) .* K; % skip first <skip_bytes> bytes
+        FILE.seek(-16, 0); % rewind to start of header, in order to read all channels at once
+
+        vals = FILE.read([blocksize+offset, num_ch], precision);
+        n = size(vals, 1) - offset;
+
+        data(idx_counter(1):idx_counter(1)+n-1, :) = vals(offset+1:end, :) .* K;
+        idx_counter(1) = idx_counter(1) + n;
     end
+
     y.TimeSignal = data;
 
-catch
-    fclose(fid);
+catch err182
+    if ~isdeployed
+        assignin('base', 'err182', err182)
+    end
+    delete(FILE);
     success = false;
     return
 
 end
 
 
-fclose(fid);
+delete(FILE);
 
 
 try
@@ -198,6 +199,7 @@ delete(temp_filepath);
 
 
 end % end of main function
+
 % -------------------------------------------------------------------------
 % -------------------------------------------------------------------------
 

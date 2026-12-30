@@ -37,7 +37,7 @@ classdef channel < matlab.mixin.SetGet & matlab.mixin.Copyable
             if ~isempty(obj.Point) && obj.Point ~= 0
                 strC(end+1) = {sprintf('%.0f', obj.Point)};
             end
-            
+
             if ~isempty(obj.Direction)
                 switch lower(obj.Direction)
                     case 's'
